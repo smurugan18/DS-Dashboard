@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>DataPath — DS Lifecycle Learning Tool</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+  <style>
+    /* ─── RESET & VARIABLES ─────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0b0f1a;
+      --surface:   #111827;
+      --card:      #1a2236;
+      --border:    #243050;
+      --accent:    #38bdf8;
+      --accent2:   #818cf8;
+      --green:     #34d399;
+      --amber:     #fbbf24;
+      --red:       #f87171;
+      --text:      #e2e8f0;
+      --muted:     #64748b;
+      --radius:    14px;
+      --mono:      'DM Mono', monospace;
+      --sans:      'Syne', sans-serif;
+    }
+
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ─── NOISE OVERLAY ─────────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+      pointer-events: none; z-index: 9999; opacity: .4;
+    }
+
+    /* ─── UTILITIES ─────────────────────────────────────── */
+    .hidden { display: none !important; }
+    .flex   { display: flex; }
+    .col    { flex-direction: column; }
+    .center { align-items: center; justify-content: center; }
+    .gap-1  { gap: .5rem; }
+    .gap-2  { gap: 1rem; }
+    .gap-3  { gap: 1.5rem; }
+
+    /* ─── ANIMATED BACKGROUND GRID ─────────────────────── */
+    .grid-bg {
+      position: fixed; inset: 0; z-index: 0;
+      background-image:
+        linear-gradient(rgba(56,189,248,.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56,189,248,.04) 1px, transparent 1px);
+      background-size: 48px 48px;
+      animation: gridShift 20s linear infinite;
+    }
+    @keyframes gridShift { to { background-position: 48px 48px; } }
+
+    /* ─── GLOW BLOBS ────────────────────────────────────── */
+    .blob {
+      position: fixed; border-radius: 50%;
+      filter: blur(120px); opacity: .12; pointer-events: none; z-index: 0;
+    }
+    .blob-1 { width: 600px; height: 600px; background: var(--accent);  top: -200px; left: -200px; }
+    .blob-2 { width: 500px; height: 500px; background: var(--accent2); bottom: -150px; right: -150px; }
+
+    /* ─── PAGE WRAPPER ──────────────────────────────────── */
+    .page { position: relative; z-index: 1; min-height: 100vh; }
+
+    /* ═══════════════════════════════════════════════════════
+       LOGIN PAGE
+    ═══════════════════════════════════════════════════════ */
+    #login-page {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 100vh; padding: 1.5rem;
+    }
+
+    .login-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 3rem 2.5rem;
+      width: 100%; max-width: 440px;
+      box-shadow: 0 0 60px rgba(56,189,248,.08);
+      animation: fadeUp .6s ease both;
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(24px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .login-logo {
+      display: flex; align-items: center; gap: .75rem; margin-bottom: 2rem;
+    }
+    .logo-icon {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.4rem;
+    }
+    .logo-text { font-size: 1.5rem; font-weight: 800; letter-spacing: -.5px; }
+    .logo-text span { color: var(--accent); }
+
+    .login-heading { font-size: 1.7rem; font-weight: 800; margin-bottom: .5rem; }
+    .login-sub { color: var(--muted); font-family: var(--mono); font-size: .85rem; margin-bottom: 2rem; }
+
+    /* form controls */
+    .field { display: flex; flex-direction: column; gap: .5rem; margin-bottom: 1.25rem; }
+    .field label { font-size: .8rem; font-weight: 600; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+    .field input, .field select {
+      background: var(--surface); border: 1.5px solid var(--border);
+      color: var(--text); border-radius: 10px; padding: .75rem 1rem;
+      font-family: var(--mono); font-size: .9rem; outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .field input:focus, .field select:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(56,189,248,.12);
+    }
+    .field input.error { border-color: var(--red); }
+    .err-msg { font-size: .78rem; color: var(--red); font-family: var(--mono); min-height: 1rem; }
+
+    .btn-primary {
+      width: 100%; padding: .85rem; border: none; border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #0b0f1a; font-family: var(--sans); font-weight: 800;
+      font-size: 1rem; cursor: pointer; letter-spacing: .03em;
+      transition: opacity .2s, transform .15s;
+      margin-top: .5rem;
+    }
+    .btn-primary:hover { opacity: .9; transform: translateY(-1px); }
+    .btn-primary:active { transform: translateY(0); }
+
+    .toggle-link {
+      text-align: center; margin-top: 1.25rem;
+      font-family: var(--mono); font-size: .83rem; color: var(--muted);
+    }
+    .toggle-link a { color: var(--accent); cursor: pointer; text-decoration: underline; }
+
+    /* ═══════════════════════════════════════════════════════
+       DASHBOARD
+    ═══════════════════════════════════════════════════════ */
+    #dashboard-page { display: none; min-height: 100vh; flex-direction: column; }
+
+    /* ── NAVBAR ── */
+    .navbar {
+      position: sticky; top: 0; z-index: 100;
+      background: rgba(11,15,26,.85); backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 2rem; display: flex; align-items: center;
+      justify-content: space-between;
+    }
+    .nav-logo { font-size: 1.3rem; font-weight: 800; }
+    .nav-logo span { color: var(--accent); }
+    .nav-right { display: flex; align-items: center; gap: 1rem; }
+    .nav-user {
+      font-family: var(--mono); font-size: .85rem; color: var(--muted);
+    }
+    .nav-user strong { color: var(--text); }
+    .btn-logout {
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--muted); border-radius: 8px; padding: .45rem .9rem;
+      font-family: var(--mono); font-size: .82rem; cursor: pointer;
+      transition: color .2s, border-color .2s;
+    }
+    .btn-logout:hover { color: var(--red); border-color: var(--red); }
+
+    /* ── HERO BANNER ── */
+    .hero {
+      padding: 3rem 2rem 2rem;
+      max-width: 1200px; margin: 0 auto; width: 100%;
+    }
+    .hero-tag {
+      display: inline-flex; align-items: center; gap: .5rem;
+      background: rgba(56,189,248,.1); border: 1px solid rgba(56,189,248,.2);
+      color: var(--accent); border-radius: 999px;
+      padding: .3rem .9rem; font-family: var(--mono); font-size: .78rem;
+      margin-bottom: 1rem;
+    }
+    .hero h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); font-weight: 800; line-height: 1.1; margin-bottom: .75rem; }
+    .hero h1 span { color: var(--accent); }
+    .hero p { color: var(--muted); font-family: var(--mono); font-size: .9rem; max-width: 560px; line-height: 1.7; }
+
+    /* ── STATS ROW ── */
+    .stats-row {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 1rem; padding: 0 2rem 2rem;
+      max-width: 1200px; margin: 0 auto; width: 100%;
+    }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 1.25rem;
+      display: flex; flex-direction: column; gap: .3rem;
+    }
+    .stat-val { font-size: 1.9rem; font-weight: 800; color: var(--accent); }
+    .stat-label { font-family: var(--mono); font-size: .78rem; color: var(--muted); }
+
+    /* ── LIFECYCLE SECTION ── */
+    .section {
+      max-width: 1200px; margin: 0 auto; width: 100%;
+      padding: 0 2rem 3rem;
+    }
+    .section-title {
+      font-size: 1.25rem; font-weight: 700; margin-bottom: 1.5rem;
+      display: flex; align-items: center; gap: .6rem;
+    }
+    .section-title::after {
+      content: ''; flex: 1; height: 1px; background: var(--border);
+    }
+
+    /* ── LIFECYCLE PIPELINE (horizontal scroll on mobile) ── */
+    .pipeline-wrap { overflow-x: auto; padding-bottom: .5rem; }
+    .pipeline {
+      display: flex; align-items: stretch; gap: 0;
+      min-width: max-content;
+    }
+    .pipe-step {
+      position: relative; display: flex; flex-direction: column;
+      align-items: center; cursor: pointer;
+    }
+    .pipe-step:not(:last-child)::after {
+      content: '→'; position: absolute; right: -14px; top: 50%;
+      transform: translateY(-100%); color: var(--muted); font-size: 1.1rem;
+      z-index: 2;
+    }
+    .pipe-node {
+      width: 140px; margin: 0 18px;
+      background: var(--card); border: 2px solid var(--border);
+      border-radius: var(--radius); padding: 1.1rem .9rem;
+      text-align: center; transition: border-color .25s, transform .2s, box-shadow .25s;
+      display: flex; flex-direction: column; align-items: center; gap: .5rem;
+    }
+    .pipe-step.active .pipe-node,
+    .pipe-node:hover {
+      border-color: var(--accent);
+      transform: translateY(-4px);
+      box-shadow: 0 8px 32px rgba(56,189,248,.15);
+    }
+    .pipe-step.done .pipe-node { border-color: var(--green); }
+    .pipe-icon { font-size: 1.8rem; }
+    .pipe-label { font-size: .78rem; font-weight: 700; letter-spacing: .04em; }
+    .pipe-num {
+      width: 22px; height: 22px; border-radius: 50%;
+      background: var(--border); color: var(--muted);
+      font-family: var(--mono); font-size: .7rem;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .pipe-step.done .pipe-num { background: var(--green); color: #0b0f1a; }
+    .pipe-step.active .pipe-num { background: var(--accent); color: #0b0f1a; }
+
+    /* ── DETAIL PANEL ── */
+    .detail-panel {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 2rem;
+      margin-top: 1.5rem; animation: fadeUp .35s ease both;
+    }
+    .detail-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.25rem; }
+    .detail-icon { font-size: 2.5rem; }
+    .detail-title { font-size: 1.4rem; font-weight: 800; }
+    .detail-sub { font-family: var(--mono); font-size: .82rem; color: var(--accent); margin-top: .2rem; }
+    .detail-body { font-family: var(--mono); font-size: .88rem; color: var(--muted); line-height: 1.8; margin-bottom: 1.5rem; }
+
+    .tag-list { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.5rem; }
+    .tag {
+      background: rgba(56,189,248,.08); border: 1px solid rgba(56,189,248,.2);
+      color: var(--accent); border-radius: 6px;
+      padding: .25rem .65rem; font-family: var(--mono); font-size: .75rem;
+    }
+
+    .detail-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+    .btn-outline {
+      background: transparent; border: 1.5px solid var(--border);
+      color: var(--text); border-radius: 9px; padding: .55rem 1.2rem;
+      font-family: var(--sans); font-weight: 700; font-size: .85rem;
+      cursor: pointer; transition: border-color .2s, color .2s;
+    }
+    .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-mark {
+      background: var(--green); border: none; color: #0b0f1a;
+      border-radius: 9px; padding: .55rem 1.2rem;
+      font-family: var(--sans); font-weight: 800; font-size: .85rem;
+      cursor: pointer; transition: opacity .2s;
+    }
+    .btn-mark:hover { opacity: .85; }
+    .btn-mark:disabled { background: var(--border); color: var(--muted); cursor: default; }
+
+    /* ── QUIZ MODAL ── */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(11,15,26,.9);
+      backdrop-filter: blur(8px); z-index: 200;
+      display: flex; align-items: center; justify-content: center;
+      padding: 1.5rem; animation: fadein .2s ease;
+    }
+    @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+    .modal {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 20px; padding: 2.5rem 2rem;
+      width: 100%; max-width: 520px;
+      animation: fadeUp .3s ease both;
+    }
+    .modal-title { font-size: 1.3rem; font-weight: 800; margin-bottom: .4rem; }
+    .modal-sub { font-family: var(--mono); font-size: .82rem; color: var(--muted); margin-bottom: 1.75rem; }
+    .q-text { font-family: var(--mono); font-size: .92rem; margin-bottom: 1.25rem; line-height: 1.6; }
+    .options { display: flex; flex-direction: column; gap: .6rem; margin-bottom: 1.5rem; }
+    .opt {
+      background: var(--surface); border: 1.5px solid var(--border);
+      border-radius: 9px; padding: .75rem 1rem;
+      font-family: var(--mono); font-size: .85rem; cursor: pointer;
+      transition: border-color .2s, background .2s; text-align: left;
+      color: var(--text);
+    }
+    .opt:hover { border-color: var(--accent); background: rgba(56,189,248,.05); }
+    .opt.correct { border-color: var(--green); background: rgba(52,211,153,.1); color: var(--green); }
+    .opt.wrong   { border-color: var(--red);   background: rgba(248,113,113,.1); color: var(--red);   }
+    .opt.disabled { pointer-events: none; }
+    .q-feedback {
+      font-family: var(--mono); font-size: .83rem;
+      padding: .75rem 1rem; border-radius: 8px; margin-bottom: 1.25rem;
+      display: none;
+    }
+    .q-feedback.show { display: block; }
+    .q-feedback.ok { background: rgba(52,211,153,.1); color: var(--green); border: 1px solid rgba(52,211,153,.25); }
+    .q-feedback.fail { background: rgba(248,113,113,.1); color: var(--red); border: 1px solid rgba(248,113,113,.25); }
+    .modal-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .75rem; }
+    .q-score { font-family: var(--mono); font-size: .83rem; color: var(--muted); }
+    .btn-next {
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border: none; color: #0b0f1a; border-radius: 9px; padding: .55rem 1.4rem;
+      font-family: var(--sans); font-weight: 800; font-size: .88rem; cursor: pointer;
+    }
+    .btn-close-modal {
+      background: transparent; border: 1px solid var(--border);
+      color: var(--muted); border-radius: 9px; padding: .55rem 1rem;
+      font-family: var(--mono); font-size: .82rem; cursor: pointer;
+    }
+
+    /* ── PROGRESS TRACKER ── */
+    .progress-bar-wrap {
+      background: var(--surface); border-radius: 999px; height: 8px;
+      margin: 1rem 0 .5rem; overflow: hidden;
+    }
+    .progress-bar-fill {
+      height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), var(--green));
+      transition: width .5s ease;
+    }
+    .progress-label { font-family: var(--mono); font-size: .78rem; color: var(--muted); }
+
+    /* ── RESOURCES GRID ── */
+    .res-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 1rem;
+    }
+    .res-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 1.25rem;
+      display: flex; flex-direction: column; gap: .5rem;
+      transition: border-color .2s, transform .2s;
+    }
+    .res-card:hover { border-color: var(--accent2); transform: translateY(-2px); }
+    .res-type {
+      font-family: var(--mono); font-size: .7rem;
+      color: var(--accent2); letter-spacing: .08em; text-transform: uppercase;
+    }
+    .res-title { font-weight: 700; font-size: .95rem; }
+    .res-desc { font-family: var(--mono); font-size: .8rem; color: var(--muted); line-height: 1.6; }
+
+    /* ── TOAST ── */
+    .toast {
+      position: fixed; bottom: 2rem; right: 2rem; z-index: 300;
+      background: var(--green); color: #0b0f1a;
+      border-radius: 10px; padding: .75rem 1.25rem;
+      font-weight: 700; font-size: .88rem;
+      box-shadow: 0 8px 32px rgba(52,211,153,.25);
+      animation: slideIn .3s ease;
+    }
+    @keyframes slideIn { from { opacity: 0; transform: translateX(60px); } to { opacity: 1; transform: translateX(0); } }
+
+    /* ── FOOTER ── */
+    .footer {
+      text-align: center; padding: 2rem;
+      font-family: var(--mono); font-size: .78rem; color: var(--muted);
+      border-top: 1px solid var(--border); margin-top: 2rem;
+    }
+
+    /* ── RESPONSIVE ── */
+    @media(max-width: 640px) {
+      .navbar { padding: .85rem 1rem; }
+      .hero, .section { padding-left: 1rem; padding-right: 1rem; }
+      .stats-row { padding: 0 1rem 1.5rem; }
+      .login-card { padding: 2rem 1.5rem; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Background elements -->
+<div class="grid-bg"></div>
+<div class="blob blob-1"></div>
+<div class="blob blob-2"></div>
+
+<!-- ═══════════════════════════════════════════════════════
+     LOGIN / REGISTER PAGE
+═══════════════════════════════════════════════════════ -->
+<div id="login-page" class="page">
+  <div class="login-card">
+    <div class="login-logo">
+      <div class="logo-icon">🔬</div>
+      <div class="logo-text">Data<span>Path</span></div>
+    </div>
+
+    <!-- LOGIN FORM -->
+    <div id="login-form-wrap">
+      <div class="login-heading">Welcome back</div>
+      <div class="login-sub">// sign in to continue learning</div>
+
+      <div class="field">
+        <label>Email</label>
+        <input type="email" id="l-email" placeholder="you@university.edu"/>
+        <span class="err-msg" id="l-email-err"></span>
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input type="password" id="l-pass" placeholder="••••••••"/>
+        <span class="err-msg" id="l-pass-err"></span>
+      </div>
+      <span class="err-msg" id="l-form-err" style="margin-bottom:.5rem;display:block;"></span>
+      <button class="btn-primary" onclick="handleLogin()">Sign In →</button>
+      <div class="toggle-link">New here? <a onclick="showRegister()">Create account</a></div>
+    </div>
+
+    <!-- REGISTER FORM -->
+    <div id="register-form-wrap" class="hidden">
+      <div class="login-heading">Join DataPath</div>
+      <div class="login-sub">// create your student account</div>
+
+      <div class="field">
+        <label>Full Name</label>
+        <input type="text" id="r-name" placeholder="Alex Johnson"/>
+        <span class="err-msg" id="r-name-err"></span>
+      </div>
+      <div class="field">
+        <label>Email</label>
+        <input type="email" id="r-email" placeholder="you@university.edu"/>
+        <span class="err-msg" id="r-email-err"></span>
+      </div>
+      <div class="field">
+        <label>Year / Semester</label>
+        <select id="r-year">
+          <option value="">-- select --</option>
+          <option>1st Year</option><option>2nd Year</option>
+          <option>3rd Year</option><option>4th Year</option>
+        </select>
+        <span class="err-msg" id="r-year-err"></span>
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input type="password" id="r-pass" placeholder="min 6 characters"/>
+        <span class="err-msg" id="r-pass-err"></span>
+      </div>
+      <div class="field">
+        <label>Confirm Password</label>
+        <input type="password" id="r-cpass" placeholder="repeat password"/>
+        <span class="err-msg" id="r-cpass-err"></span>
+      </div>
+      <button class="btn-primary" onclick="handleRegister()">Create Account →</button>
+      <div class="toggle-link">Already registered? <a onclick="showLogin()">Sign in</a></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     DASHBOARD PAGE
+═══════════════════════════════════════════════════════ -->
+<div id="dashboard-page" class="page">
+
+  <!-- NAVBAR -->
+  <nav class="navbar">
+    <div class="nav-logo">Data<span>Path</span></div>
+    <div class="nav-right">
+      <div class="nav-user">👤 <strong id="nav-username">Student</strong></div>
+      <button class="btn-logout" onclick="handleLogout()">Logout</button>
+    </div>
+  </nav>
+
+  <!-- HERO -->
+  <div class="hero">
+    <div class="hero-tag">📚 CSE × Data Science</div>
+    <h1>The <span>Data Science</span><br/>Lifecycle — Visualized</h1>
+    <p>Navigate all 7 phases of a real-world DS project. Read, quiz yourself, and mark phases complete as you master each one.</p>
+
+    <div class="progress-bar-wrap" style="margin-top:1.5rem;">
+      <div class="progress-bar-fill" id="main-progress" style="width:0%"></div>
+    </div>
+    <div class="progress-label" id="progress-label">0 of 7 phases completed</div>
+  </div>
+
+  <!-- STATS -->
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-val" id="stat-done">0</div>
+      <div class="stat-label">Phases Done</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" id="stat-quiz">0</div>
+      <div class="stat-label">Quizzes Passed</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" id="stat-score">—</div>
+      <div class="stat-label">Best Score</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val">7</div>
+      <div class="stat-label">Total Phases</div>
+    </div>
+  </div>
+
+  <!-- LIFECYCLE PIPELINE -->
+  <div class="section">
+    <div class="section-title">🔄 Lifecycle Pipeline</div>
+    <div class="pipeline-wrap">
+      <div class="pipeline" id="pipeline"></div>
+    </div>
+    <div class="detail-panel hidden" id="detail-panel"></div>
+  </div>
+
+  <!-- RESOURCES -->
+  <div class="section">
+    <div class="section-title">📦 Learning Resources</div>
+    <div class="res-grid" id="res-grid"></div>
+  </div>
+
+  <div class="footer">DataPath © 2025 · Built for CSE Undergrads · All data stored locally</div>
+</div>
+
+<!-- QUIZ MODAL -->
+<div class="modal-overlay hidden" id="quiz-modal">
+  <div class="modal">
+    <div class="modal-title" id="q-title">Quiz</div>
+    <div class="modal-sub" id="q-sub">Test your understanding</div>
+    <div class="q-text" id="q-text"></div>
+    <div class="options" id="q-options"></div>
+    <div class="q-feedback" id="q-feedback"></div>
+    <div class="modal-footer">
+      <div class="q-score" id="q-score"></div>
+      <div style="display:flex;gap:.6rem;">
+        <button class="btn-close-modal" onclick="closeQuiz()">✕ Close</button>
+        <button class="btn-next hidden" id="q-next-btn" onclick="nextQuestion()">Next →</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast hidden" id="toast"></div>
+
+<!-- ═══════════════════════════════════════════════════════
+     JAVASCRIPT
+═══════════════════════════════════════════════════════ -->
+<script>
+/* ─── DATA ─────────────────────────────────────────── */
+const PHASES = [
+  {
+    id: 0, icon: '🎯', label: 'Problem\nDefinition',
+    color: '#38bdf8',
+    subtitle: 'Phase 1 — Setting the North Star',
+    desc: `Every successful data science project starts with a crystal-clear problem statement. This phase involves identifying business objectives, defining measurable goals (KPIs), scoping what success looks like, and aligning stakeholders. Without this, even the best models solve the wrong problem.`,
+    tools: ['Stakeholder Interviews','KPI Frameworks','SMART Goals','Hypothesis Formation'],
+    questions: [
+      { q: 'What is the primary goal of the Problem Definition phase?', opts: ['Train the ML model','Collect raw data','Define measurable objectives & scope','Deploy the application'], ans: 2, exp: 'Problem Definition sets goals, KPIs, and scope BEFORE any data work begins.' },
+      { q: 'Which framework helps write good project objectives?', opts: ['CRISP-DM','SMART Goals','ETL Pipeline','Cross-validation'], ans: 1, exp: 'SMART (Specific, Measurable, Achievable, Relevant, Time-bound) keeps objectives clear.' },
+      { q: 'Who should be involved in the problem definition phase?', opts: ['Only data scientists','Domain experts and stakeholders','DevOps engineers','Database admins only'], ans: 1, exp: 'Domain experts and stakeholders ensure the problem is framed correctly for the business.' },
+    ]
+  },
+  {
+    id: 1, icon: '🗄️', label: 'Data\nCollection',
+    color: '#818cf8',
+    subtitle: 'Phase 2 — Gathering Raw Material',
+    desc: `Data is the fuel of any DS project. This phase covers identifying data sources (databases, APIs, web scraping, surveys, IoT sensors), understanding data types (structured vs. unstructured), and storing it appropriately. Data lineage and provenance are tracked here.`,
+    tools: ['SQL / NoSQL','Web Scraping','REST APIs','Data Lakes','Kafka','Pandas'],
+    questions: [
+      { q: 'What is "data provenance"?', opts: ['The country where data is stored','Tracking the origin and history of data','A type of data encryption','SQL query optimization'], ans: 1, exp: 'Provenance tracks where data came from, transformations applied, and who accessed it.' },
+      { q: 'Which tool is commonly used for real-time data streaming?', opts: ['Excel','Apache Kafka','Matplotlib','Scikit-learn'], ans: 1, exp: 'Apache Kafka handles high-throughput real-time data streaming.' },
+      { q: 'Unstructured data includes:', opts: ['CSV files','Relational tables','Images, audio, and free-text','SQL databases'], ans: 2, exp: 'Unstructured data lacks a predefined schema — images, audio, video, and free text are examples.' },
+    ]
+  },
+  {
+    id: 2, icon: '🧹', label: 'Data\nCleaning',
+    color: '#34d399',
+    subtitle: 'Phase 3 — Polishing the Raw Material',
+    desc: `Real-world data is messy. This phase handles missing values (imputation or removal), outlier detection, duplicate removal, type conversion, and inconsistency resolution. The famous rule: "Garbage In, Garbage Out." Up to 80% of a data scientist's time is spent here.`,
+    tools: ['Pandas','NumPy','OpenRefine','Great Expectations','dbt'],
+    questions: [
+      { q: 'Which technique replaces missing values with the column mean?', opts: ['One-hot encoding','Mean imputation','Normalization','Oversampling'], ans: 1, exp: 'Mean imputation replaces NaN values with the mean of the non-null values in that column.' },
+      { q: 'What does "Garbage In, Garbage Out" mean?', opts: ['Old computers produce bad code','Poor quality input data leads to poor quality output','Models need garbage-collected memory','Data should be stored in bins'], ans: 1, exp: 'GIGO emphasizes that model quality is bounded by data quality.' },
+      { q: 'Which library is most commonly used for data cleaning in Python?', opts: ['TensorFlow','Flask','Pandas','Django'], ans: 2, exp: 'Pandas provides DataFrames with powerful methods for cleaning, filtering, and transforming data.' },
+    ]
+  },
+  {
+    id: 3, icon: '🔍', label: 'EDA',
+    color: '#fbbf24',
+    subtitle: 'Phase 4 — Exploratory Data Analysis',
+    desc: `EDA is the detective phase. You compute summary statistics, visualize distributions, explore correlations, and form hypotheses about patterns. Techniques include histograms, box plots, scatter plots, heatmaps, and pair plots. The goal is to understand the data deeply before modeling.`,
+    tools: ['Matplotlib','Seaborn','Plotly','Pandas Profiling','Tableau'],
+    questions: [
+      { q: 'Which plot best shows the correlation between all numeric features?', opts: ['Bar chart','Pie chart','Heatmap / Pair plot','Line graph'], ans: 2, exp: 'Heatmaps and pair plots reveal pairwise correlations across all numeric columns at once.' },
+      { q: 'EDA stands for:', opts: ['Encoded Data Analysis','Exploratory Data Analysis','External Data Application','Enhanced Deep Algorithm'], ans: 1, exp: 'Exploratory Data Analysis — understanding data structure, distributions, and relationships.' },
+      { q: 'A box plot primarily shows:', opts: ['Model accuracy','Feature importance','Data distribution and outliers','Confusion matrix'], ans: 2, exp: 'Box plots display median, IQR, and outliers — great for spotting skewness and anomalies.' },
+    ]
+  },
+  {
+    id: 4, icon: '⚙️', label: 'Feature\nEngineering',
+    color: '#f472b6',
+    subtitle: 'Phase 5 — Building Predictive Power',
+    desc: `Feature engineering transforms raw variables into formats that models learn from most effectively. This includes encoding categorical variables, scaling numerical features, creating interaction terms, dimensionality reduction (PCA), and selecting the most relevant features to avoid the curse of dimensionality.`,
+    tools: ['Scikit-learn Pipelines','PCA','LabelEncoder','StandardScaler','FeatureTools'],
+    questions: [
+      { q: 'What does one-hot encoding do?', opts: ['Reduces dimensionality','Converts categories to binary columns','Normalizes numeric data','Removes outliers'], ans: 1, exp: 'One-hot encoding converts each category value into a separate binary (0/1) column.' },
+      { q: 'PCA is used for:', opts: ['Cleaning missing values','Dimensionality reduction','Hyperparameter tuning','Model deployment'], ans: 1, exp: 'Principal Component Analysis reduces features while retaining maximum variance.' },
+      { q: 'Why is feature scaling important for algorithms like KNN?', opts: ['It is not important','Distance-based models are sensitive to feature magnitudes','It improves data collection','It fixes missing values'], ans: 1, exp: 'KNN uses distances; unscaled features with large ranges dominate the distance calculation.' },
+    ]
+  },
+  {
+    id: 5, icon: '🤖', label: 'Modeling',
+    color: '#38bdf8',
+    subtitle: 'Phase 6 — Training Intelligence',
+    desc: `This is where machine learning happens. You select algorithms (regression, classification, clustering, deep learning), split data into train/validation/test sets, tune hyperparameters, and evaluate models using metrics like accuracy, F1-score, RMSE, AUC-ROC, and cross-validation.`,
+    tools: ['Scikit-learn','XGBoost','TensorFlow','PyTorch','MLflow','Optuna'],
+    questions: [
+      { q: 'Which metric is best for imbalanced classification datasets?', opts: ['Accuracy','Mean Squared Error','F1-Score','R-squared'], ans: 2, exp: 'F1-Score balances precision and recall, making it robust when classes are imbalanced.' },
+      { q: 'Cross-validation is used to:', opts: ['Clean data','Deploy models','Get a reliable estimate of model performance','Encode features'], ans: 2, exp: 'K-fold cross-validation reduces variance in performance estimation by using multiple train/test splits.' },
+      { q: 'What is overfitting?', opts: ['Model performs poorly on training data','Model memorizes training data and fails on new data','Model has too few features','Data has too many missing values'], ans: 1, exp: 'Overfitting occurs when a model learns training noise instead of generalizable patterns.' },
+    ]
+  },
+  {
+    id: 6, icon: '🚀', label: 'Deployment\n& Monitoring',
+    color: '#34d399',
+    subtitle: 'Phase 7 — Into the Real World',
+    desc: `A model in a notebook has zero business value. Deployment exposes your model as an API, web app, or batch job. Monitoring tracks data drift, model drift, latency, and business KPIs over time. MLOps practices (CI/CD for ML) ensure reproducibility and reliability in production.`,
+    tools: ['FastAPI','Docker','Kubernetes','MLflow','Grafana','Evidently AI'],
+    questions: [
+      { q: 'What is "model drift"?', opts: ['When a model file gets corrupted','Gradual degradation of model performance due to changing real-world data','A version control issue','When Docker containers fail'], ans: 1, exp: 'Model drift happens when the statistical properties of input data change over time, reducing accuracy.' },
+      { q: 'Which tool is commonly used to containerize ML model APIs?', opts: ['Pandas','NumPy','Docker','Seaborn'], ans: 2, exp: 'Docker packages your model, code, and dependencies into a portable container.' },
+      { q: 'An MLOps pipeline primarily enables:', opts: ['Better data cleaning','Reproducible, automated ML workflows in production','Faster EDA','Manual model deployment'], ans: 1, exp: 'MLOps applies DevOps principles (CI/CD, monitoring, version control) to machine learning systems.' },
+    ]
+  }
+];
+
+const RESOURCES = [
+  { type: 'Course', title: 'IBM Data Science Professional', desc: 'End-to-end DS lifecycle on Coursera — great for beginners.', color: '#38bdf8' },
+  { type: 'Book', title: 'Python for Data Analysis', desc: 'Wes McKinney\'s definitive guide to Pandas and NumPy for data wrangling.', color: '#818cf8' },
+  { type: 'Tool', title: 'Kaggle Notebooks', desc: 'Practice EDA, feature engineering, and modeling on real competition datasets.', color: '#34d399' },
+  { type: 'Framework', title: 'CRISP-DM', desc: 'Cross-Industry Standard Process for Data Mining — the industry-standard lifecycle model.', color: '#fbbf24' },
+  { type: 'Library', title: 'Scikit-learn Docs', desc: 'Comprehensive ML library covering preprocessing, modeling, and evaluation.', color: '#f472b6' },
+  { type: 'Tool', title: 'MLflow', desc: 'Tracks experiments, packages models, and manages the deployment lifecycle.', color: '#38bdf8' },
+];
+
+/* ─── STATE ─────────────────────────────────────────── */
+let currentUser = null;
+let activePhase = null;
+let quizState   = {};
+
+/* ─── LOCAL STORAGE HELPERS ─────────────────────────── */
+const ls = {
+  get: k => JSON.parse(localStorage.getItem(k)),
+  set: (k,v) => localStorage.setItem(k, JSON.stringify(v)),
+};
+
+function getUserData(email) {
+  return ls.get('dp_user_' + email) || { done: [], quizzesPassed: 0, bestScore: 0 };
+}
+function saveUserData(data) {
+  ls.set('dp_user_' + currentUser.email, data);
+}
+
+/* ─── AUTH HELPERS ──────────────────────────────────── */
+function clearErrors(...ids) { ids.forEach(id => { const el = document.getElementById(id); if(el) el.textContent = ''; }); }
+function setError(id, msg) { const el = document.getElementById(id); if(el) el.textContent = msg; }
+function markError(id) { const el = document.getElementById(id); if(el) el.classList.add('error'); }
+function clearMark(id) { const el = document.getElementById(id); if(el) el.classList.remove('error'); }
+
+function showRegister() {
+  document.getElementById('login-form-wrap').classList.add('hidden');
+  document.getElementById('register-form-wrap').classList.remove('hidden');
+}
+function showLogin() {
+  document.getElementById('register-form-wrap').classList.add('hidden');
+  document.getElementById('login-form-wrap').classList.remove('hidden');
+}
+
+function handleLogin() {
+  clearErrors('l-email-err','l-pass-err','l-form-err');
+  ['l-email','l-pass'].forEach(id => clearMark(id));
+
+  const email = document.getElementById('l-email').value.trim();
+  const pass  = document.getElementById('l-pass').value;
+  let ok = true;
+
+  if(!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setError('l-email-err','Enter a valid email.'); markError('l-email'); ok = false;
+  }
+  if(!pass) {
+    setError('l-pass-err','Password required.'); markError('l-pass'); ok = false;
+  }
+  if(!ok) return;
+
+  const users = ls.get('dp_users') || {};
+  if(!users[email]) { setError('l-form-err','Account not found. Please register.'); return; }
+  if(users[email].password !== pass) { setError('l-form-err','Incorrect password.'); return; }
+
+  currentUser = { email, name: users[email].name };
+  ls.set('dp_session', currentUser);
+  showDashboard();
+}
+
+function handleRegister() {
+  clearErrors('r-name-err','r-email-err','r-year-err','r-pass-err','r-cpass-err');
+  ['r-name','r-email','r-year','r-pass','r-cpass'].forEach(id => clearMark(id));
+
+  const name  = document.getElementById('r-name').value.trim();
+  const email = document.getElementById('r-email').value.trim();
+  const year  = document.getElementById('r-year').value;
+  const pass  = document.getElementById('r-pass').value;
+  const cpass = document.getElementById('r-cpass').value;
+  let ok = true;
+
+  if(!name) { setError('r-name-err','Name required.'); markError('r-name'); ok = false; }
+  if(!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setError('r-email-err','Enter a valid email.'); markError('r-email'); ok = false;
+  }
+  if(!year) { setError('r-year-err','Select your year.'); markError('r-year'); ok = false; }
+  if(!pass || pass.length < 6) {
+    setError('r-pass-err','Min 6 characters.'); markError('r-pass'); ok = false;
+  }
+  if(pass !== cpass) {
+    setError('r-cpass-err','Passwords do not match.'); markError('r-cpass'); ok = false;
+  }
+  if(!ok) return;
+
+  const users = ls.get('dp_users') || {};
+  if(users[email]) { setError('r-email-err','Email already registered.'); markError('r-email'); return; }
+
+  users[email] = { name, year, password: pass };
+  ls.set('dp_users', users);
+
+  currentUser = { email, name };
+  ls.set('dp_session', currentUser);
+  showDashboard();
+}
+
+function handleLogout() {
+  localStorage.removeItem('dp_session');
+  currentUser = null; activePhase = null;
+  document.getElementById('dashboard-page').style.display = 'none';
+  document.getElementById('login-page').style.display = 'flex';
+}
+
+/* ─── DASHBOARD ─────────────────────────────────────── */
+function showDashboard() {
+  document.getElementById('login-page').style.display = 'none';
+  document.getElementById('dashboard-page').style.display = 'flex';
+  document.getElementById('nav-username').textContent = currentUser.name.split(' ')[0];
+
+  renderPipeline();
+  renderResources();
+  updateStats();
+}
+
+function renderPipeline() {
+  const data = getUserData(currentUser.email);
+  const pipe = document.getElementById('pipeline');
+  pipe.innerHTML = '';
+
+  PHASES.forEach((p, i) => {
+    const isDone   = data.done.includes(p.id);
+    const isActive = activePhase === p.id;
+    const step = document.createElement('div');
+    step.className = 'pipe-step' + (isDone ? ' done' : '') + (isActive ? ' active' : '');
+    step.innerHTML = `
+      <div class="pipe-node" onclick="selectPhase(${p.id})">
+        <div class="pipe-num">${isDone ? '✓' : i+1}</div>
+        <div class="pipe-icon">${p.icon}</div>
+        <div class="pipe-label" style="white-space:pre-line;font-size:.72rem;">${p.label}</div>
+      </div>`;
+    pipe.appendChild(step);
+  });
+
+  if(activePhase !== null) renderDetail(activePhase);
+}
+
+function selectPhase(id) {
+  activePhase = id;
+  renderPipeline();
+}
+
+function renderDetail(id) {
+  const p    = PHASES[id];
+  const data = getUserData(currentUser.email);
+  const done = data.done.includes(id);
+  const panel = document.getElementById('detail-panel');
+  panel.classList.remove('hidden');
+
+  panel.innerHTML = `
+    <div class="detail-header">
+      <div class="detail-icon">${p.icon}</div>
+      <div>
+        <div class="detail-title">${p.label.replace('\n',' ')}</div>
+        <div class="detail-sub">${p.subtitle}</div>
+      </div>
+    </div>
+    <div class="detail-body">${p.desc}</div>
+    <div class="tag-list">${p.tools.map(t=>`<span class="tag">${t}</span>`).join('')}</div>
+    <div class="detail-actions">
+      <button class="btn-outline" onclick="openQuiz(${id})">🧪 Take Quiz</button>
+      <button class="btn-mark" id="mark-btn-${id}" ${done?'disabled':''} onclick="markDone(${id})">
+        ${done ? '✓ Completed' : '✅ Mark Complete'}
+      </button>
+    </div>`;
+}
+
+function markDone(id) {
+  const data = getUserData(currentUser.email);
+  if(!data.done.includes(id)) { data.done.push(id); saveUserData(data); }
+  renderPipeline();
+  updateStats();
+  showToast('Phase marked as complete! 🎉');
+}
+
+function updateStats() {
+  const data = getUserData(currentUser.email);
+  const pct  = Math.round((data.done.length / 7) * 100);
+  document.getElementById('main-progress').style.width = pct + '%';
+  document.getElementById('progress-label').textContent = `${data.done.length} of 7 phases completed`;
+  document.getElementById('stat-done').textContent  = data.done.length;
+  document.getElementById('stat-quiz').textContent  = data.quizzesPassed || 0;
+  document.getElementById('stat-score').textContent = data.bestScore ? data.bestScore + '%' : '—';
+}
+
+function renderResources() {
+  const grid = document.getElementById('res-grid');
+  grid.innerHTML = RESOURCES.map(r => `
+    <div class="res-card">
+      <div class="res-type" style="color:${r.color}">▸ ${r.type}</div>
+      <div class="res-title">${r.title}</div>
+      <div class="res-desc">${r.desc}</div>
+    </div>`).join('');
+}
+
+/* ─── QUIZ ──────────────────────────────────────────── */
+function openQuiz(phaseId) {
+  const p = PHASES[phaseId];
+  quizState = { phaseId, questions: p.questions, idx: 0, score: 0, answered: false };
+
+  document.getElementById('q-title').textContent = p.label.replace('\n',' ') + ' Quiz';
+  document.getElementById('q-sub').textContent   = p.subtitle;
+  document.getElementById('quiz-modal').classList.remove('hidden');
+  renderQuestion();
+}
+
+function renderQuestion() {
+  const { questions, idx, score } = quizState;
+  const q = questions[idx];
+
+  document.getElementById('q-text').textContent = `Q${idx+1}. ${q.q}`;
+  document.getElementById('q-score').textContent = `Score: ${score}/${idx} · Q${idx+1} of ${questions.length}`;
+  document.getElementById('q-feedback').className = 'q-feedback';
+  document.getElementById('q-feedback').textContent = '';
+  document.getElementById('q-next-btn').classList.add('hidden');
+  quizState.answered = false;
+
+  const opts = document.getElementById('q-options');
+  opts.innerHTML = q.opts.map((o, i) =>
+    `<button class="opt" onclick="checkAnswer(${i})">${String.fromCharCode(65+i)}. ${o}</button>`
+  ).join('');
+}
+
+function checkAnswer(chosen) {
+  if(quizState.answered) return;
+  quizState.answered = true;
+
+  const q    = quizState.questions[quizState.idx];
+  const opts = document.querySelectorAll('.opt');
+  opts.forEach(o => o.classList.add('disabled'));
+
+  const fb = document.getElementById('q-feedback');
+  if(chosen === q.ans) {
+    quizState.score++;
+    opts[chosen].classList.add('correct');
+    fb.textContent = '✓ Correct! ' + q.exp;
+    fb.className = 'q-feedback show ok';
+  } else {
+    opts[chosen].classList.add('wrong');
+    opts[q.ans].classList.add('correct');
+    fb.textContent = '✗ Not quite. ' + q.exp;
+    fb.className = 'q-feedback show fail';
+  }
+
+  document.getElementById('q-score').textContent =
+    `Score: ${quizState.score}/${quizState.idx+1} · Q${quizState.idx+1} of ${quizState.questions.length}`;
+
+  const nextBtn = document.getElementById('q-next-btn');
+  if(quizState.idx < quizState.questions.length - 1) {
+    nextBtn.textContent = 'Next →';
+  } else {
+    nextBtn.textContent = 'Finish ✓';
+  }
+  nextBtn.classList.remove('hidden');
+}
+
+function nextQuestion() {
+  quizState.idx++;
+  if(quizState.idx < quizState.questions.length) {
+    renderQuestion();
+  } else {
+    finishQuiz();
+  }
+}
+
+function finishQuiz() {
+  const { score, questions } = quizState;
+  const pct = Math.round((score / questions.length) * 100);
+
+  document.getElementById('quiz-modal').classList.add('hidden');
+
+  const data = getUserData(currentUser.email);
+  data.quizzesPassed = (data.quizzesPassed || 0) + 1;
+  if(pct > (data.bestScore || 0)) data.bestScore = pct;
+  saveUserData(data);
+  updateStats();
+
+  showToast(`Quiz done! You scored ${score}/${questions.length} (${pct}%) 🏆`);
+}
+
+function closeQuiz() {
+  document.getElementById('quiz-modal').classList.add('hidden');
+}
+
+/* ─── TOAST ─────────────────────────────────────────── */
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => t.classList.add('hidden'), 3000);
+}
+
+/* ─── INIT ──────────────────────────────────────────── */
+(function init() {
+  const session = ls.get('dp_session');
+  if(session) {
+    const users = ls.get('dp_users') || {};
+    if(users[session.email]) {
+      currentUser = session;
+      showDashboard();
+      return;
+    }
+  }
+  document.getElementById('login-page').style.display = 'flex';
+})();
+</script>
+</body>
+</html>
